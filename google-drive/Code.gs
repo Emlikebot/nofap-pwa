@@ -29,8 +29,30 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 /* ---------------- 入口 ---------------- */
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.feed === 'murmurs') return json_(publicMurmurs_());
   return json_({ ok: true, app: 'zilv', msg: '自律打卡服务器运行中' });
+}
+
+/* 公开碎碎念（给个人主页 zhujiangonline.com 用）
+ * 网址：…/exec?feed=murmurs
+ * 只读管理员账号（或脚本属性 PUBLIC_USER 指定的账号）里、在 App 中打开了「发到主页」的碎碎念；
+ * 只给出文字、时间、心情、主页线路，不带关联的项目。其他人的数据永远不会出现在这里。 */
+const PUB_LINES = ['life', 'study', 'invest', 'health', 'ai', 'podcast', 'songs'];
+function publicMurmurs_() {
+  let name = String(props_().getProperty('PUBLIC_USER') || '').trim();
+  if (!name) {
+    const admins = listByPrefix_('user:').filter(function (u) { return u.admin; }).sort(function (a, c) { return a.created - c.created; });
+    if (!admins.length) return { ok: true, murmurs: [] };
+    name = admins[0].name;
+  }
+  if (!getUser_(name)) return { ok: true, murmurs: [] };
+  const d = readData_(name).data;
+  const list = (d && Array.isArray(d.notes) ? d.notes : [])
+    .filter(function (n) { return n && n.id && typeof n.t === 'number' && typeof n.text === 'string' && n.text.trim() && PUB_LINES.indexOf(n.pub) >= 0; })
+    .map(function (n) { return { id: String(n.id), t: n.t, text: n.text, mood: n.mood || '', line: n.pub }; })
+    .sort(function (a, c) { return c.t - a.t; });
+  return { ok: true, murmurs: list };
 }
 
 function doPost(e) {

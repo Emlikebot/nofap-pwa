@@ -203,6 +203,8 @@ label.l{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px}
 .note .tx{font-size:15px;line-height:1.7;margin-top:6px;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
 .note .more{margin-left:auto;padding:0 2px 0 10px;font-size:18px;color:var(--sub);line-height:1}
 .note .itag{display:inline-block;padding:1px 8px;border-radius:8px;background:var(--card2);font-size:12px;color:var(--sub)}
+.note .ptag{display:inline-block;padding:1px 8px;border-radius:8px;background:rgba(52,211,153,.14);font-size:12px;color:var(--accent)}
+.pub-h{font-size:13px;color:var(--sub);margin:12px 2px 0}
 .note mark{background:rgba(251,191,36,.3);color:inherit;border-radius:3px}
 .otd{border-color:rgba(167,139,250,.35);background:linear-gradient(160deg,rgba(167,139,250,.12),rgba(167,139,250,.02))}
 .otd .note{background:rgba(0,0,0,.18)}
@@ -292,9 +294,11 @@ code{background:var(--card2);padding:1px 5px;border-radius:5px;font-size:12px}
     <div class="card composer">
       <textarea id="nInput" placeholder="在想什么？随便说说…" oninput="onDraft()"></textarea>
       <div class="lchips" id="nLinks" style="display:none"></div>
+      <div class="lchips" id="nPubs" style="display:none"></div>
       <div class="bar">
         <div class="mood-row" id="nMoods"></div>
         <button class="linkb" id="nLinkBtn" onclick="toggleLinks()" title="关联项目">＃</button>
+        <button class="linkb" id="nPubBtn" onclick="togglePubs()" title="发到主页" style="display:none">🌐</button>
         <button class="send" id="nSend" onclick="postNote()" disabled>发</button>
       </div>
     </div>
@@ -420,6 +424,7 @@ code{background:var(--card2);padding:1px 5px;border-radius:5px;font-size:12px}
     <textarea id="neText" style="margin-top:12px;min-height:120px"></textarea>
     <div class="mood-row" id="neMoods" style="margin-top:10px"></div>
     <div class="lchips" id="neLinks"></div>
+    <div id="nePubWrap" style="display:none"><div class="pub-h">🌐 发到主页 zhujiangonline.com</div><div class="lchips" id="nePubs" style="margin-top:6px"></div></div>
     <button class="btn btn-primary" style="margin-top:14px" onclick="saveNoteEdit()">保存</button>
     <div class="grid2" style="margin-top:10px">
       <button class="btn btn-ghost" onclick="copyNote()">复制</button>
@@ -1592,7 +1597,21 @@ function subDueRows(){
 
 /* ========== 碎碎念 ========== */
 const NMOODS = ['😄','🙂','😐','😔','😢','😡','😴','🤔','🥰','🎉','😤','🫠'];
-let nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null;
+let nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null;
+/* 发到主页：只有管理员（主页站长）能用；pub = 主页线路 id，空 = 不公开 */
+const PUB_LINES = [['life','生活'],['study','学习'],['invest','投资'],['health','健康'],['ai','AI'],['podcast','播客'],['songs','歌曲推荐']];
+const pubName = id => (PUB_LINES.find(x=>x[0]===id) || [,''])[1];
+const canPub = () => !!(A && A.admin);
+function pubRow(el, get, set){
+  const list = [[null,'不公开'], ...PUB_LINES];
+  el.innerHTML = list.map(([id,name])=>`<button class="chip${(get()||null)===id?' on':''}">${id?'🌐 ':''}${name}</button>`).join('');
+  [...el.children].forEach((b,k)=>b.onclick=()=>{ set(list[k][0]); pubRow(el,get,set); });
+}
+function togglePubs(force){
+  const el = $('nPubs'), show = force ?? el.style.display === 'none';
+  el.style.display = show ? 'flex' : 'none';
+  if(show) pubRow(el, ()=>nPub, v=>{ nPub=v; $('nPubBtn').classList.toggle('on', !!v); });
+}
 function dayLabel(t){
   const d = new Date(t), diff = daysBetween(d, Date.now());
   const base = `${d.getMonth()+1}月${d.getDate()}日 周${WEEK[d.getDay()]}`;
@@ -1621,10 +1640,13 @@ function onDraft(){
 }
 function postNote(){
   const text = $('nInput').value.trim(); if(!text) return;
-  S.notes.unshift({id:uid(), t:Date.now(), text, mood:nMood, itemId:nLink});
+  const n = {id:uid(), t:Date.now(), text, mood:nMood, itemId:nLink};
+  if(nPub && canPub()) n.pub = nPub;
+  S.notes.unshift(n);
   save();
-  $('nInput').value = ''; onDraft(); nMood = null; nLink = null;
+  $('nInput').value = ''; onDraft(); nMood = null; nLink = null; nPub = null;
   $('nLinkBtn').classList.remove('on'); toggleLinks(false);
+  $('nPubBtn').classList.remove('on'); togglePubs(false);
   moodRow($('nMoods'), ()=>nMood, v=>nMood=v);
   renderAll(); toast('记下了 💭');
 }
@@ -1647,6 +1669,7 @@ function noteHTML(n, q){
   const it = n.itemId && getItem(n.itemId);
   return `<div class="note"><div class="top">${n.mood?`<span class="md">${n.mood}</span>`:''}<span>${hm(n.t)}</span>
     ${it?`<span class="itag">${esc(it.emoji+' '+it.name)}</span>`:''}
+    ${n.pub && pubName(n.pub)?`<span class="ptag">🌐 ${pubName(n.pub)}</span>`:''}
     <button class="more" onclick="openNoteEdit('${n.id}')">···</button></div>
     <div class="tx">${hl(n.text, q)}</div></div>`;
 }
@@ -1673,6 +1696,8 @@ function renderNotes(){
   const today = S.notes.filter(n=>dkey(n.t)===dkey(Date.now())).length, st = noteStreak();
   $('noteStat').textContent = S.notes.length ? `共 ${S.notes.length} 条${st>1?` · 连续 ${st} 天`:''}` : '';
   $('nSend').disabled = !$('nInput').value.trim();
+  $('nPubBtn').style.display = canPub() ? '' : 'none';
+  if(!canPub() && $('nPubs').style.display !== 'none') togglePubs(false);
   q ? $('otd').innerHTML = '' : renderOtd();
   if(!all.length){
     $('noteList').innerHTML = `<div class="card empty" style="margin-top:14px"><div class="e">${q?'🔍':'💭'}</div><p class="muted">${q?'没有找到相关的碎碎念':'想到什么就写什么，开心的、烦的、无聊的都行。<br>只保存在你的手机上。'}</p></div>`;
@@ -1694,12 +1719,15 @@ function openNoteEdit(id){
   $('neText').value = n.text; $('neTime').textContent = `${dayLabel(n.t)} ${hm(n.t)}`;
   moodRow($('neMoods'), ()=>neMood, v=>neMood=v);
   linkRow($('neLinks'), ()=>neLink, v=>neLink=v);
+  nePub = n.pub || null; $('nePubWrap').style.display = canPub() ? '' : 'none';
+  if(canPub()) pubRow($('nePubs'), ()=>nePub, v=>nePub=v);
   openSheet('mNote');
 }
 function saveNoteEdit(){
   const n = S.notes.find(x=>x.id===neId); if(!n) return;
   const text = $('neText').value.trim(); if(!text){ toast('内容不能为空，不要的话可以删除'); return; }
   n.text = text; n.mood = neMood; n.itemId = neLink; n.edited = Date.now();
+  if(canPub()){ if(nePub) n.pub = nePub; else delete n.pub; }
   save(); closeSheet($('mNote')); renderAll(); toast('已保存');
 }
 function copyNote(){
