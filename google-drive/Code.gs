@@ -38,7 +38,7 @@ function doGet(e) {
  * 网址：…/exec?feed=murmurs
  * 只读管理员账号（或脚本属性 PUBLIC_USER 指定的账号）里、在 App 中打开了「发到主页」的碎碎念；
  * 只给出文字、时间、心情、主页线路，不带关联的项目。其他人的数据永远不会出现在这里。 */
-const PUB_LINES = ['life', 'study', 'invest', 'health', 'ai', 'podcast', 'songs'];
+const PUB_LINES = ['life', 'study', 'invest', 'health', 'ai', 'podcast', 'songs', 'reads'];
 function publicMurmurs_() {
   let name = String(props_().getProperty('PUBLIC_USER') || '').trim();
   if (!name) {
