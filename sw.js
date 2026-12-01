@@ -1,5 +1,5 @@
 // 离线缓存：修改文件后请递增版本号
-const CACHE = 'zilv-v15';
+const CACHE = 'zilv-v16';
 const ASSETS = [
   './',
   './index.html',
