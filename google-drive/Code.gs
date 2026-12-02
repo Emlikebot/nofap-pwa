@@ -15,6 +15,8 @@
  * 碎碎念发到主页后立刻更新网站（可选）：脚本属性里添加
  *   GITHUB_TOKEN = 只对 Emlikebot/em-site 有 Actions 读写权限的 GitHub 令牌
  *
+ * 个人主页留言转邮件（可选）：脚本属性里添加 MESSAGE_KEY（和网站 functions/api/message.js 一致）、MESSAGE_TO（收件邮箱）
+ *
  * 订阅截图识别（可选）：左侧齿轮「项目设置」→ 最下面「脚本属性」→ 添加
  *   GEMINI_API_KEY = 你的 Gemini API Key（Google AI Studio 里获取）
  *   GEMINI_MODEL   = 可不填，默认 gemini-3.5-flash-lite
@@ -204,6 +206,35 @@ const API = {
         next: /^\d{4}-\d{2}-\d{2}$/.test(String(x.next || '')) ? String(x.next) : '' };
     }).filter(function (x) { return x.name; });
     return { items: items };
+  },
+
+  /* 主页留言：zhujiangonline.com 网站把访客留言转到这里，发邮件给屋主。
+   * 需要脚本属性 MESSAGE_KEY（和网站 functions/api/message.js 里的一致）和 MESSAGE_TO（收件邮箱）。 */
+  'site.message': function (b) {
+    const p = props_();
+    const key = String(p.getProperty('MESSAGE_KEY') || ''), to = String(p.getProperty('MESSAGE_TO') || '').trim();
+    if (!key || !to || String(b.key || '') !== key) fail_('未授权');
+    const text = String(b.text || '').trim().slice(0, 2000);
+    if (!text) fail_('留言是空的');
+    const contact = String(b.contact || '').trim().slice(0, 100);
+    return withLock_(function () {
+      const tz = 'America/Los_Angeles';
+      const dayKey = 'msgday:' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+      p.getKeys().forEach(function (k) { if (k.indexOf('msgday:') === 0 && k !== dayKey) p.deleteProperty(k); });
+      const n = Number(p.getProperty(dayKey) || 0);
+      if (n >= 30) fail_('今天的留言太多了');
+      p.setProperty(dayKey, String(n + 1));
+      const title = String(b.title || '').slice(0, 200), page = String(b.page || '').slice(0, 300);
+      const body = '留言：\n' + text + '\n\n' +
+        '联系方式：' + (contact || '未填写') + '\n' +
+        '来自页面：' + title + '\n' + page + '\n' +
+        '访客地区：' + (String(b.country || '').slice(0, 2) || '未知') + '\n' +
+        '时间：' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm') + '（洛杉矶）';
+      const mail = { to: to, subject: 'jiang 小窝新留言：' + text.replace(/\s+/g, ' ').slice(0, 30), body: body, name: 'jiang 小窝' };
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) mail.replyTo = contact;
+      MailApp.sendEmail(mail);
+      return {};
+    });
   },
 
   /* ---- 管理员 ---- */
