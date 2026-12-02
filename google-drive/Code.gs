@@ -12,6 +12,9 @@
  *
  * 以后改了代码：「部署」→「管理部署」→ 铅笔 → 版本选「新版本」→ 部署（网址不变）
  *
+ * 碎碎念发到主页后立刻更新网站（可选）：脚本属性里添加
+ *   GITHUB_TOKEN = 只对 Emlikebot/em-site 有 Actions 读写权限的 GitHub 令牌
+ *
  * 订阅截图识别（可选）：左侧齿轮「项目设置」→ 最下面「脚本属性」→ 添加
  *   GEMINI_API_KEY = 你的 Gemini API Key（Google AI Studio 里获取）
  *   GEMINI_MODEL   = 可不填，默认 gemini-3.5-flash-lite
@@ -39,20 +42,40 @@ function doGet(e) {
  * 只读管理员账号（或脚本属性 PUBLIC_USER 指定的账号）里、在 App 中打开了「发到主页」的碎碎念；
  * 只给出文字、时间、心情、主页线路，不带关联的项目。其他人的数据永远不会出现在这里。 */
 const PUB_LINES = ['life', 'study', 'invest', 'health', 'ai', 'podcast', 'songs', 'reads'];
-function publicMurmurs_() {
+function publicUserName_() {
   let name = String(props_().getProperty('PUBLIC_USER') || '').trim();
   if (!name) {
     const admins = listByPrefix_('user:').filter(function (u) { return u.admin; }).sort(function (a, c) { return a.created - c.created; });
-    if (!admins.length) return { ok: true, murmurs: [] };
+    if (!admins.length) return '';
     name = admins[0].name;
   }
-  if (!getUser_(name)) return { ok: true, murmurs: [] };
-  const d = readData_(name).data;
-  const list = (d && Array.isArray(d.notes) ? d.notes : [])
+  return getUser_(name) ? name : '';
+}
+function publicList_(d) {
+  return (d && Array.isArray(d.notes) ? d.notes : [])
     .filter(function (n) { return n && n.id && typeof n.t === 'number' && typeof n.text === 'string' && n.text.trim() && PUB_LINES.indexOf(n.pub) >= 0; })
     .map(function (n) { return { id: String(n.id), t: n.t, text: n.text, mood: n.mood || '', line: n.pub }; })
     .sort(function (a, c) { return c.t - a.t; });
-  return { ok: true, murmurs: list };
+}
+function publicMurmurs_() {
+  const name = publicUserName_();
+  if (!name) return { ok: true, murmurs: [] };
+  return { ok: true, murmurs: publicList_(readData_(name).data) };
+}
+
+/* 发到主页的碎碎念有变化时，马上通知 GitHub 同步网站（约 1 分钟后上线）。
+ * 需要在「项目设置 → 脚本属性」里添加 GITHUB_TOKEN：一个只对 Emlikebot/em-site 有 Actions 读写权限的 GitHub 令牌。
+ * 没有令牌或通知失败都不影响 App 同步；网站仍有每 30 分钟的定时同步兜底。 */
+function notifySite_() {
+  const token = String(props_().getProperty('GITHUB_TOKEN') || '').trim();
+  if (!token) return;
+  try {
+    UrlFetchApp.fetch('https://api.github.com/repos/Emlikebot/em-site/actions/workflows/murmurs.yml/dispatches', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      payload: JSON.stringify({ ref: 'main' })
+    });
+  } catch (err) {}
 }
 
 function doPost(e) {
@@ -135,14 +158,18 @@ const API = {
       return { rev: cur.rev, data: cur.data };
     }
     if (!b.data || !Array.isArray(b.data.items)) fail_('数据格式不对');
-    return withLock_(function () {
+    const res = withLock_(function () {
       const cur = readData_(u.name);
       const merged = mergeData(cur.data || emptyData_(), b.data);
       if (cur.data && JSON.stringify(merged) === JSON.stringify(cur.data)) return { rev: cur.rev, data: merged };
       const rev = cur.rev + 1;
       writeData_(u.name, merged, rev, String(b.device || ''));
-      return { rev: rev, data: merged };
+      const pubChanged = JSON.stringify(publicList_(cur.data)) !== JSON.stringify(publicList_(merged)) && u.name === publicUserName_();
+      return { rev: rev, data: merged, pubChanged: pubChanged };
     });
+    if (res.pubChanged) notifySite_();
+    delete res.pubChanged;
+    return res;
   },
 
   /* 订阅截图识别：返回截图里的订阅（名称、金额、币种、周期、下次扣费日） */
