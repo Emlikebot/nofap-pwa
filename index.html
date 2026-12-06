@@ -203,6 +203,12 @@ label.l{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px}
 .note .tx{font-size:15px;line-height:1.7;margin-top:6px;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
 .note .more{margin-left:auto;padding:0 2px 0 10px;font-size:18px;color:var(--sub);line-height:1}
 .note .itag{display:inline-block;padding:1px 8px;border-radius:8px;background:var(--card2);font-size:12px;color:var(--sub)}
+.nphotos{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none}
+.nphotos .ph{position:relative;flex:none;width:72px;height:72px;border-radius:10px;overflow:hidden;background:var(--card2)}
+.nphotos .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.nphotos .ph .x{position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:22px;text-align:center}
+.nphotos .ph.up::after{content:'上传中';position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);color:#fff;font-size:12px}
+.note .nphotos .ph{width:88px;height:88px}
 .note .ptag{display:inline-block;padding:1px 8px;border-radius:8px;background:rgba(52,211,153,.14);font-size:12px;color:var(--accent)}
 .pub-h{font-size:13px;color:var(--sub);margin:12px 2px 0}
 .note mark{background:rgba(251,191,36,.3);color:inherit;border-radius:3px}
@@ -295,10 +301,13 @@ code{background:var(--card2);padding:1px 5px;border-radius:5px;font-size:12px}
       <textarea id="nInput" placeholder="在想什么？随便说说…" oninput="onDraft()"></textarea>
       <div class="lchips" id="nLinks" style="display:none"></div>
       <div class="lchips" id="nPubs" style="display:none"></div>
+      <div class="nphotos" id="nPhotos" style="display:none"></div>
+      <input type="file" id="nPhotoFile" accept="image/*" multiple hidden onchange="onNotePhotos(event)">
       <div class="bar">
         <div class="mood-row" id="nMoods"></div>
         <button class="linkb" id="nLinkBtn" onclick="toggleLinks()" title="关联项目">＃</button>
         <button class="linkb" id="nPubBtn" onclick="togglePubs()" title="发到主页" style="display:none">🌐</button>
+        <button class="linkb" id="nPhotoBtn" onclick="$('nPhotoFile').click()" title="随手拍：附照片发到主页" style="display:none">📷</button>
         <button class="send" id="nSend" onclick="postNote()" disabled>发</button>
       </div>
     </div>
@@ -422,6 +431,7 @@ code{background:var(--card2);padding:1px 5px;border-radius:5px;font-size:12px}
     <div class="grab"></div>
     <div class="row between"><h2 style="margin:0">💭 编辑碎碎念</h2><span class="muted" id="neTime"></span></div>
     <textarea id="neText" style="margin-top:12px;min-height:120px"></textarea>
+    <div class="nphotos" id="nePhotos"></div>
     <div class="mood-row" id="neMoods" style="margin-top:10px"></div>
     <div class="lchips" id="neLinks"></div>
     <div id="nePubWrap" style="display:none"><div class="pub-h">🌐 发到主页 zhujiangonline.com</div><div class="lchips" id="nePubs" style="margin-top:6px"></div></div>
@@ -1597,7 +1607,7 @@ function subDueRows(){
 
 /* ========== 碎碎念 ========== */
 const NMOODS = ['😄','🙂','😐','😔','😢','😡','😴','🤔','🥰','🎉','😤','🫠'];
-let nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null;
+let nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null, nPhotos = [], nePhotos = [];
 /* 发到主页：只有管理员（主页站长）能用；pub = 主页线路 id，空 = 不公开 */
 const PUB_LINES = [['life','思考'],['invest','价值'],['health','健康'],['ai','AI'],['podcast','摄影'],['songs','听歌'],['reads','好文']];
 const pubName = id => (PUB_LINES.find(x=>x[0]===id) || [,''])[1];
@@ -1635,13 +1645,55 @@ function toggleLinks(force){
   if(show) linkRow(el, ()=>nLink, v=>{ nLink=v; $('nLinkBtn').classList.toggle('on', !!v); });
 }
 function onDraft(){
-  const v = $('nInput').value; $('nSend').disabled = !v.trim();
+  const v = $('nInput').value; $('nSend').disabled = !canSendNote();
   try{ v ? localStorage.setItem(KEY+'-draft', v) : localStorage.removeItem(KEY+'-draft'); }catch(e){}
 }
+/* 随手拍（仅管理员）：选好的照片先压缩（最长边 1600 的 JPEG，重新编码后不带拍摄信息和位置）上传到服务器，
+   碎碎念里只存照片 id 和一张小缩略图；发到主页后网站会把照片下载下来显示在对应线路里。 */
+const canSendNote = () => !!$('nInput').value.trim() || (nPhotos.length > 0 && nPhotos.every(p=>p.id));
+function photoThumb(file){
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 240 / Math.min(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('图片读不出来')); };
+    img.src = url;
+  });
+}
+function photoStrip(el, list, onRemove){
+  el.style.display = list.length ? 'flex' : 'none';
+  el.innerHTML = list.map((p,k)=>`<div class="ph${p.id?'':' up'}"><img src="${p.th}" alt="">${onRemove?`<button class="x" data-k="${k}" aria-label="去掉这张">✕</button>`:''}</div>`).join('');
+  if(onRemove) [...el.querySelectorAll('.x')].forEach(b=>b.onclick=()=>onRemove(+b.dataset.k));
+}
+function renderNPhotos(){ photoStrip($('nPhotos'), nPhotos, k=>{ nPhotos.splice(k,1); renderNPhotos(); }); onDraft(); }
+async function onNotePhotos(e){
+  const files = [...e.target.files].slice(0, Math.max(0, 9 - nPhotos.length)); e.target.value = '';
+  if(!files.length){ toast('一条最多 9 张照片'); return; }
+  if(!A || !A.token){ toast('请先登录'); return; }
+  if(!nPub){ nPub = 'podcast'; $('nPubBtn').classList.add('on'); if($('nPubs').style.display !== 'none') togglePubs(true); }
+  for(const f of files){
+    let p;
+    try{ p = {th: await photoThumb(f)}; }catch(err){ toast(err.message); continue; }
+    nPhotos.push(p); renderNPhotos();
+    try{
+      const big = await shrinkImage(f);
+      const r = await api('photo.upload', {token:A.token, data:big.data});
+      p.id = r.id;
+    }catch(err){ nPhotos = nPhotos.filter(x=>x!==p); toast('照片上传失败：' + err.message); }
+    renderNPhotos();
+  }
+}
 function postNote(){
-  const text = $('nInput').value.trim(); if(!text) return;
+  if(!canSendNote()){ if(nPhotos.length) toast('照片还在上传，稍等一下'); return; }
+  const text = $('nInput').value.trim();
   const n = {id:uid(), t:Date.now(), text, mood:nMood, itemId:nLink};
   if(nPub && canPub()) n.pub = nPub;
+  if(nPhotos.length && canPub()) n.photos = nPhotos.map(p=>({id:p.id, th:p.th}));
+  nPhotos = []; renderNPhotos();
   S.notes.unshift(n);
   save();
   $('nInput').value = ''; onDraft(); nMood = null; nLink = null; nPub = null;
@@ -1671,7 +1723,8 @@ function noteHTML(n, q){
     ${it?`<span class="itag">${esc(it.emoji+' '+it.name)}</span>`:''}
     ${n.pub && pubName(n.pub)?`<span class="ptag">🌐 ${pubName(n.pub)}</span>`:''}
     <button class="more" onclick="openNoteEdit('${n.id}')">···</button></div>
-    <div class="tx">${hl(n.text, q)}</div></div>`;
+    ${n.text?`<div class="tx">${hl(n.text, q)}</div>`:''}
+    ${n.photos && n.photos.length?`<div class="nphotos">${n.photos.map(p=>`<div class="ph"><img src="${esc(p.th||'')}" alt="" loading="lazy"></div>`).join('')}</div>`:''}</div>`;
 }
 function renderOtd(){
   const now = new Date(), hits = [];
@@ -1695,8 +1748,9 @@ function renderNotes(){
   all.sort((a,b)=>b.t-a.t);
   const today = S.notes.filter(n=>dkey(n.t)===dkey(Date.now())).length, st = noteStreak();
   $('noteStat').textContent = S.notes.length ? `共 ${S.notes.length} 条${st>1?` · 连续 ${st} 天`:''}` : '';
-  $('nSend').disabled = !$('nInput').value.trim();
+  $('nSend').disabled = !canSendNote();
   $('nPubBtn').style.display = canPub() ? '' : 'none';
+  $('nPhotoBtn').style.display = canPub() ? '' : 'none';
   if(!canPub() && $('nPubs').style.display !== 'none') togglePubs(false);
   q ? $('otd').innerHTML = '' : renderOtd();
   if(!all.length){
@@ -1716,6 +1770,7 @@ function renderNotes(){
 function openNoteEdit(id){
   const n = S.notes.find(x=>x.id===id); if(!n) return;
   neId = id; neMood = n.mood || null; neLink = n.itemId && getItem(n.itemId) ? n.itemId : null;
+  nePhotos = (n.photos || []).slice(); renderNePhotos();
   $('neText').value = n.text; $('neTime').textContent = `${dayLabel(n.t)} ${hm(n.t)}`;
   moodRow($('neMoods'), ()=>neMood, v=>neMood=v);
   linkRow($('neLinks'), ()=>neLink, v=>neLink=v);
@@ -1725,11 +1780,13 @@ function openNoteEdit(id){
 }
 function saveNoteEdit(){
   const n = S.notes.find(x=>x.id===neId); if(!n) return;
-  const text = $('neText').value.trim(); if(!text){ toast('内容不能为空，不要的话可以删除'); return; }
+  const text = $('neText').value.trim(); if(!text && !nePhotos.length){ toast('内容不能为空，不要的话可以删除'); return; }
   n.text = text; n.mood = neMood; n.itemId = neLink; n.edited = Date.now();
+  if(nePhotos.length) n.photos = nePhotos.slice(); else delete n.photos;
   if(canPub()){ if(nePub) n.pub = nePub; else delete n.pub; }
   save(); closeSheet($('mNote')); renderAll(); toast('已保存');
 }
+function renderNePhotos(){ photoStrip($('nePhotos'), nePhotos, k=>{ nePhotos.splice(k,1); renderNePhotos(); }); }
 function copyNote(){
   const v = $('neText').value;
   const done = () => toast('已复制');

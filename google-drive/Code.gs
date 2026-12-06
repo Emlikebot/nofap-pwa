@@ -36,6 +36,7 @@ const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 /* ---------------- 入口 ---------------- */
 function doGet(e) {
   if (e && e.parameter && e.parameter.feed === 'murmurs') return json_(publicMurmurs_());
+  if (e && e.parameter && e.parameter.feed === 'photo') return json_(publicPhoto_(String(e.parameter.id || '')));
   return json_({ ok: true, app: 'zilv', msg: '自律打卡服务器运行中' });
 }
 
@@ -53,11 +54,35 @@ function publicUserName_() {
   }
   return getUser_(name) ? name : '';
 }
+function notePhotoIds_(n) {
+  return (Array.isArray(n.photos) ? n.photos : []).map(function (p) { return p && typeof p.id === 'string' ? p.id : ''; })
+    .filter(function (id) { return /^[A-Za-z0-9_-]{10,80}$/.test(id); });
+}
 function publicList_(d) {
   return (d && Array.isArray(d.notes) ? d.notes : [])
-    .filter(function (n) { return n && n.id && typeof n.t === 'number' && typeof n.text === 'string' && n.text.trim() && PUB_LINES.indexOf(n.pub) >= 0; })
-    .map(function (n) { return { id: String(n.id), t: n.t, text: n.text, mood: n.mood || '', line: n.pub }; })
+    .filter(function (n) { return n && n.id && typeof n.t === 'number' && typeof n.text === 'string' && (n.text.trim() || notePhotoIds_(n).length) && PUB_LINES.indexOf(n.pub) >= 0; })
+    .map(function (n) {
+      const o = { id: String(n.id), t: n.t, text: n.text, mood: n.mood || '', line: n.pub };
+      const ph = notePhotoIds_(n);
+      if (ph.length) o.photos = ph;
+      return o;
+    })
     .sort(function (a, c) { return c.t - a.t; });
+}
+/* 随手拍照片：…/exec?feed=photo&id=照片 id
+ * 只给出现在公开碎碎念里的照片（App 上传前已压成 JPEG，不带拍摄信息和位置），以 base64 返回。 */
+function publicPhoto_(id) {
+  const name = publicUserName_();
+  if (!name || !/^[A-Za-z0-9_-]{10,80}$/.test(id)) return { ok: false, error: '没有这张照片' };
+  const pub = publicList_(readData_(name).data).some(function (m) { return (m.photos || []).indexOf(id) >= 0; });
+  if (!pub) return { ok: false, error: '没有这张照片' };
+  const it = photoFolder_(name).getFilesByName(id + '.jpg');
+  if (!it.hasNext()) return { ok: false, error: '没有这张照片' };
+  return { ok: true, b64: Utilities.base64Encode(it.next().getBlob().getBytes()) };
+}
+function photoFolder_(name) {
+  const user = userFolder_(name), it = user.getFoldersByName('photos');
+  return it.hasNext() ? it.next() : user.createFolder('photos');
 }
 function publicMurmurs_() {
   const name = publicUserName_();
@@ -206,6 +231,21 @@ const API = {
         next: /^\d{4}-\d{2}-\d{2}$/.test(String(x.next || '')) ? String(x.next) : '' };
     }).filter(function (x) { return x.name; });
     return { items: items };
+  },
+
+  /* 随手拍：管理员在碎碎念里附的照片，存在「自律打卡云端/用户名/photos/」，返回照片 id。
+   * App 上传的是已压缩的 JPEG（最长边 1600），画布重新编码后不带拍摄信息和 GPS 位置。 */
+  'photo.upload': function (b) {
+    const u = auth_(b.token);
+    if (!u.admin) fail_('只有管理员可以发照片');
+    const data = String(b.data || '').replace(/^data:[^,]*,/, '');
+    if (!data || data.length > 4 * 1024 * 1024) fail_('照片太大或是空的');
+    let bytes;
+    try { bytes = Utilities.base64Decode(data); } catch (e) { fail_('照片格式不对'); }
+    if (bytes.length < 100 || (bytes[0] & 255) !== 0xff || (bytes[1] & 255) !== 0xd8) fail_('照片格式不对');
+    const id = Utilities.getUuid().replace(/-/g, '');
+    photoFolder_(u.name).createFile(Utilities.newBlob(bytes, 'image/jpeg', id + '.jpg'));
+    return { id: id };
   },
 
   /* 主页留言：zhujiangonline.com 网站把访客留言转到这里，发邮件给屋主。
