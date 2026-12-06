@@ -37,6 +37,7 @@ const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 function doGet(e) {
   if (e && e.parameter && e.parameter.feed === 'murmurs') return json_(publicMurmurs_());
   if (e && e.parameter && e.parameter.feed === 'photo') return json_(publicPhoto_(String(e.parameter.id || '')));
+  if (e && e.parameter && e.parameter.feed === 'video') return json_(publicPhoto_(String(e.parameter.id || ''), true));
   return json_({ ok: true, app: 'zilv', msg: '自律打卡服务器运行中' });
 }
 
@@ -58,6 +59,11 @@ function notePhotoIds_(n) {
   return (Array.isArray(n.photos) ? n.photos : []).map(function (p) { return p && typeof p.id === 'string' ? p.id : ''; })
     .filter(function (id) { return /^[A-Za-z0-9_-]{10,80}$/.test(id); });
 }
+function noteLiveIds_(n) {
+  return (Array.isArray(n.photos) ? n.photos : []).filter(function (p) { return p && p.live; })
+    .map(function (p) { return typeof p.id === 'string' ? p.id : ''; })
+    .filter(function (id) { return /^[A-Za-z0-9_-]{10,80}$/.test(id); });
+}
 function publicList_(d) {
   return (d && Array.isArray(d.notes) ? d.notes : [])
     .filter(function (n) { return n && n.id && typeof n.t === 'number' && typeof n.text === 'string' && (n.text.trim() || notePhotoIds_(n).length) && PUB_LINES.indexOf(n.pub) >= 0; })
@@ -65,18 +71,20 @@ function publicList_(d) {
       const o = { id: String(n.id), t: n.t, text: n.text, mood: n.mood || '', line: n.pub };
       const ph = notePhotoIds_(n);
       if (ph.length) o.photos = ph;
+      const lv = noteLiveIds_(n);
+      if (lv.length) o.live = lv;
       return o;
     })
     .sort(function (a, c) { return c.t - a.t; });
 }
-/* 随手拍照片：…/exec?feed=photo&id=照片 id
+/* 随手拍照片：…/exec?feed=photo&id=照片 id（动态照片的视频：feed=video）
  * 只给出现在公开碎碎念里的照片（App 上传前已压成 JPEG，不带拍摄信息和位置），以 base64 返回。 */
-function publicPhoto_(id) {
+function publicPhoto_(id, video) {
   const name = publicUserName_();
   if (!name || !/^[A-Za-z0-9_-]{10,80}$/.test(id)) return { ok: false, error: '没有这张照片' };
-  const pub = publicList_(readData_(name).data).some(function (m) { return (m.photos || []).indexOf(id) >= 0; });
+  const pub = publicList_(readData_(name).data).some(function (m) { return ((video ? m.live : m.photos) || []).indexOf(id) >= 0; });
   if (!pub) return { ok: false, error: '没有这张照片' };
-  const it = photoFolder_(name).getFilesByName(id + '.jpg');
+  const it = photoFolder_(name).getFilesByName(id + (video ? '.mp4' : '.jpg'));
   if (!it.hasNext()) return { ok: false, error: '没有这张照片' };
   return { ok: true, b64: Utilities.base64Encode(it.next().getBlob().getBytes()) };
 }
@@ -244,8 +252,21 @@ const API = {
     try { bytes = Utilities.base64Decode(data); } catch (e) { fail_('照片格式不对'); }
     if (bytes.length < 100 || (bytes[0] & 255) !== 0xff || (bytes[1] & 255) !== 0xd8) fail_('照片格式不对');
     const id = Utilities.getUuid().replace(/-/g, '');
-    photoFolder_(u.name).createFile(Utilities.newBlob(bytes, 'image/jpeg', id + '.jpg'));
-    return { id: id };
+    const folder = photoFolder_(u.name);
+    folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', id + '.jpg'));
+    // 动态照片里的那段视频（MP4），网站同步时会再转码、去掉声音和拍摄信息
+    const vdata = String(b.video || '');
+    let live = false;
+    if (vdata && vdata.length <= 28 * 1024 * 1024) {
+      try {
+        const vb = Utilities.base64Decode(vdata);
+        if (vb.length > 1000 && String.fromCharCode(vb[4] & 255, vb[5] & 255, vb[6] & 255, vb[7] & 255) === 'ftyp') {
+          folder.createFile(Utilities.newBlob(vb, 'video/mp4', id + '.mp4'));
+          live = true;
+        }
+      } catch (e) {}
+    }
+    return { id: id, live: live };
   },
 
   /* 主页留言：zhujiangonline.com 网站把访客留言转到这里，发邮件给屋主。
