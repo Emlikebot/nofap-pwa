@@ -1610,7 +1610,7 @@ function subDueRows(){
 const NMOODS = ['😄','🙂','😐','😔','😢','😡','😴','🤔','🥰','🎉','😤','🫠'];
 let nePin = false, nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null, nPhotos = [], nePhotos = [];
 /* 发到主页：只有管理员（主页站长）能用；pub = 主页线路 id，空 = 不公开 */
-const PUB_LINES = [['life','碎碎念'],['invest','长文'],['health','健康'],['ai','AI'],['podcast','摄影'],['songs','听歌'],['reads','他山之石']];
+const PUB_LINES = [['life','碎碎念'],['invest','长文'],['health','健康'],['ai','AI'],['podcast','摄影'],['songs','音乐'],['reads','他山之石']];
 const pubName = id => (PUB_LINES.find(x=>x[0]===id) || [,''])[1];
 const canPub = () => !!(A && A.admin);
 function pubRow(el, get, set){
