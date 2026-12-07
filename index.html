@@ -435,7 +435,7 @@ code{background:var(--card2);padding:1px 5px;border-radius:5px;font-size:12px}
     <div class="nphotos" id="nePhotos"></div>
     <div class="mood-row" id="neMoods" style="margin-top:10px"></div>
     <div class="lchips" id="neLinks"></div>
-    <div id="nePubWrap" style="display:none"><div class="pub-h">🌐 发到主页 zhujiangonline.com</div><div class="lchips" id="nePubs" style="margin-top:6px"></div></div>
+    <div id="nePubWrap" style="display:none"><div class="pub-h">🌐 发到主页 zhujiangonline.com</div><div class="lchips" id="nePubs" style="margin-top:6px"></div><div class="lchips"><button class="chip" id="nePinBtn" onclick="nePin=!nePin;this.classList.toggle('on',nePin)">📌 在主页置顶</button></div></div>
     <button class="btn btn-primary" style="margin-top:14px" onclick="saveNoteEdit()">保存</button>
     <div class="grid2" style="margin-top:10px">
       <button class="btn btn-ghost" onclick="copyNote()">复制</button>
@@ -1608,7 +1608,7 @@ function subDueRows(){
 
 /* ========== 碎碎念 ========== */
 const NMOODS = ['😄','🙂','😐','😔','😢','😡','😴','🤔','🥰','🎉','😤','🫠'];
-let nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null, nPhotos = [], nePhotos = [];
+let nePin = false, nMood = null, nLink = null, noteLimit = 60, neId = null, neMood = null, neLink = null, nPub = null, nePub = null, nPhotos = [], nePhotos = [];
 /* 发到主页：只有管理员（主页站长）能用；pub = 主页线路 id，空 = 不公开 */
 const PUB_LINES = [['life','思考'],['invest','价值'],['health','健康'],['ai','AI'],['podcast','摄影'],['songs','听歌'],['reads','好文']];
 const pubName = id => (PUB_LINES.find(x=>x[0]===id) || [,''])[1];
@@ -1750,7 +1750,7 @@ function noteHTML(n, q){
   const it = n.itemId && getItem(n.itemId);
   return `<div class="note"><div class="top">${n.mood?`<span class="md">${n.mood}</span>`:''}<span>${hm(n.t)}</span>
     ${it?`<span class="itag">${esc(it.emoji+' '+it.name)}</span>`:''}
-    ${n.pub && pubName(n.pub)?`<span class="ptag">🌐 ${pubName(n.pub)}</span>`:''}
+    ${n.pub && pubName(n.pub)?`<span class="ptag">🌐 ${pubName(n.pub)}${n.pin?' · 📌 置顶':''}</span>`:''}
     <button class="more" onclick="openNoteEdit('${n.id}')">···</button></div>
     ${n.text?`<div class="tx">${hl(n.text, q)}</div>`:''}
     ${n.photos && n.photos.length?`<div class="nphotos">${n.photos.map(p=>`<div class="ph"><img src="${esc(p.th||'')}" alt="" loading="lazy">${p.live?'<span class="lv">LIVE</span>':''}</div>`).join('')}</div>`:''}</div>`;
@@ -1805,6 +1805,7 @@ function openNoteEdit(id){
   linkRow($('neLinks'), ()=>neLink, v=>neLink=v);
   nePub = n.pub || null; $('nePubWrap').style.display = canPub() ? '' : 'none';
   if(canPub()) pubRow($('nePubs'), ()=>nePub, v=>nePub=v);
+  nePin = !!n.pin; $('nePinBtn').classList.toggle('on', nePin);
   openSheet('mNote');
 }
 function saveNoteEdit(){
@@ -1812,7 +1813,7 @@ function saveNoteEdit(){
   const text = $('neText').value.trim(); if(!text && !nePhotos.length){ toast('内容不能为空，不要的话可以删除'); return; }
   n.text = text; n.mood = neMood; n.itemId = neLink; n.edited = Date.now();
   if(nePhotos.length) n.photos = nePhotos.slice(); else delete n.photos;
-  if(canPub()){ if(nePub) n.pub = nePub; else delete n.pub; }
+  if(canPub()){ if(nePub) n.pub = nePub; else delete n.pub; if(nePub && nePin) n.pin = true; else delete n.pin; }
   save(); closeSheet($('mNote')); renderAll(); toast('已保存');
 }
 function renderNePhotos(){ photoStrip($('nePhotos'), nePhotos, k=>{ nePhotos.splice(k,1); renderNePhotos(); }); }

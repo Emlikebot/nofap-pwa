@@ -73,6 +73,7 @@ function publicList_(d) {
       if (ph.length) o.photos = ph;
       const lv = noteLiveIds_(n);
       if (lv.length) o.live = lv;
+      if (n.pin === true) o.pinned = true;
       return o;
     })
     .sort(function (a, c) { return c.t - a.t; });
