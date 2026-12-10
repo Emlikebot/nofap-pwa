@@ -56,9 +56,16 @@ function publicUserName_() {
   }
   return getUser_(name) ? name : '';
 }
-const REACTIONS = ['❤️', '👍', '😂', '🤔', '😢'];
+/* 表情回应：任意单个表情（预设的或访客自己输入的），不收文字。每条碎碎念单独存一个属性 R_<id>（避免单个属性超过 9KB）。 */
+const EMOJI_RE_ = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}])*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*)$/u;
 function readReactions_(p) {
-  try { const v = JSON.parse(String((p || props_()).getProperty('REACTIONS') || '{}')); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+  const all = (p || props_()).getProperties(), out = {};
+  try { const old = JSON.parse(String(all.REACTIONS || '{}')); if (old && typeof old === 'object') Object.keys(old).forEach(function (id) { out[id] = old[id]; }); } catch (e) {}
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('R_') !== 0) return;
+    try { const v = JSON.parse(all[k]); if (v && typeof v === 'object') out[k.slice(2)] = v; } catch (e) {}
+  });
+  return out;
 }
 /* 公开碎碎念的表情计数：…/exec?feed=reactions */
 function publicReactions_() {
@@ -318,15 +325,14 @@ const API = {
     const key = String(p.getProperty('MESSAGE_KEY') || '');
     if (!key || String(b.key || '') !== key) fail_('未授权');
     const id = String(b.id || ''), emoji = String(b.emoji || '');
-    if (REACTIONS.indexOf(emoji) < 0) fail_('不支持的表情');
+    if (emoji.length > 32 || !EMOJI_RE_.test(emoji)) fail_('只收表情');
     const name = publicUserName_();
     if (!name || !publicList_(readData_(name).data).some(function (m) { return m.id === id; })) fail_('没有这条碎碎念');
     return withLock_(function () {
-      const all = readReactions_(p);
-      const one = all[id] || {};
+      const one = readReactions_(p)[id] || {};
+      if (!one[emoji] && Object.keys(one).length >= 24) fail_('这条的表情种类已满');
       one[emoji] = Math.min(999999, Number(one[emoji] || 0) + 1);
-      all[id] = one;
-      p.setProperty('REACTIONS', JSON.stringify(all));
+      p.setProperty('R_' + id, JSON.stringify(one));
       return { counts: one };
     });
   },
