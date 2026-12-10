@@ -38,6 +38,7 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.feed === 'murmurs') return json_(publicMurmurs_());
   if (e && e.parameter && e.parameter.feed === 'photo') return json_(publicPhoto_(String(e.parameter.id || '')));
   if (e && e.parameter && e.parameter.feed === 'video') return json_(publicPhoto_(String(e.parameter.id || ''), true));
+  if (e && e.parameter && e.parameter.feed === 'reactions') return json_(publicReactions_());
   return json_({ ok: true, app: 'zilv', msg: '自律打卡服务器运行中' });
 }
 
@@ -54,6 +55,18 @@ function publicUserName_() {
     name = admins[0].name;
   }
   return getUser_(name) ? name : '';
+}
+const REACTIONS = ['❤️', '👍', '😂', '🤔', '😢'];
+function readReactions_(p) {
+  try { const v = JSON.parse(String((p || props_()).getProperty('REACTIONS') || '{}')); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+}
+/* 公开碎碎念的表情计数：…/exec?feed=reactions */
+function publicReactions_() {
+  const name = publicUserName_();
+  const ids = name ? publicList_(readData_(name).data).map(function (m) { return m.id; }) : [];
+  const all = readReactions_(), out = {};
+  ids.forEach(function (id) { if (all[id]) out[id] = all[id]; });
+  return { ok: true, reactions: out };
 }
 function notePhotoIds_(n) {
   return (Array.isArray(n.photos) ? n.photos : []).map(function (p) { return p && typeof p.id === 'string' ? p.id : ''; })
@@ -296,6 +309,25 @@ const API = {
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) mail.replyTo = contact;
       MailApp.sendEmail(mail);
       return {};
+    });
+  },
+
+  /* 主页碎碎念的表情回应：网站（functions/api/react.js）带 MESSAGE_KEY 转发过来，只计数，不收文字。 */
+  'site.react': function (b) {
+    const p = props_();
+    const key = String(p.getProperty('MESSAGE_KEY') || '');
+    if (!key || String(b.key || '') !== key) fail_('未授权');
+    const id = String(b.id || ''), emoji = String(b.emoji || '');
+    if (REACTIONS.indexOf(emoji) < 0) fail_('不支持的表情');
+    const name = publicUserName_();
+    if (!name || !publicList_(readData_(name).data).some(function (m) { return m.id === id; })) fail_('没有这条碎碎念');
+    return withLock_(function () {
+      const all = readReactions_(p);
+      const one = all[id] || {};
+      one[emoji] = Math.min(999999, Number(one[emoji] || 0) + 1);
+      all[id] = one;
+      p.setProperty('REACTIONS', JSON.stringify(all));
+      return { counts: one };
     });
   },
 
